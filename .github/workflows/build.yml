@@ -9,6 +9,7 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
       - uses: actions/checkout@v4
 
@@ -19,6 +20,7 @@ jobs:
 
       - name: Extract project
         run: unzip vocalia-android-starter.zip -d project
+
       - name: Create functional AZERTY keyboard
         run: |
           cat > project/app/src/main/java/com/vocalia/keyboard/VocalKeyboardService.kt <<'EOF'
@@ -43,6 +45,14 @@ jobs:
                   (value * resources.displayMetrics.density).toInt()
 
               override fun onCreateInputView(): View {
+                  return buildKeyboardView()
+              }
+
+              private fun refreshKeyboard() {
+                  setInputView(buildKeyboardView())
+              }
+
+              private fun buildKeyboardView(): View {
                   val scroll = ScrollView(this)
                   val root = LinearLayout(this)
                   root.orientation = LinearLayout.VERTICAL
@@ -71,10 +81,11 @@ jobs:
                   bottom.orientation = LinearLayout.HORIZONTAL
                   root.addView(bottom)
 
-                  addKey(bottom, if (numbers) "ABC" else "?123", 1f) {
+                  addKey(bottom, if (numbers) "ABC" else "?123", 1.5f) {
                       numbers = !numbers
-                      onCreateInputView()
+                      refreshKeyboard()
                   }
+
                   addKey(bottom, ",", 1f) { type(",") }
                   addKey(bottom, "ESPACE", 4f) { type(" ") }
                   addKey(bottom, ".", 1f) { type(".") }
@@ -93,14 +104,21 @@ jobs:
                           when (key) {
                               "⇧" -> {
                                   shifted = !shifted
-                                  onCreateInputView()
+                                  refreshKeyboard()
                               }
-                              "⌫" -> currentInputConnection?.deleteSurroundingText(1, 0)
+
+                              "⌫" -> {
+                                  currentInputConnection?.deleteSurroundingText(1, 0)
+                              }
+
                               "ABC" -> {
                                   numbers = false
-                                  onCreateInputView()
+                                  refreshKeyboard()
                               }
-                              else -> type(if (shifted) key.uppercase() else key)
+
+                              else -> {
+                                  type(if (shifted) key.uppercase() else key)
+                              }
                           }
                       }
                   }
@@ -127,12 +145,18 @@ jobs:
                   val params = LinearLayout.LayoutParams(0, dp(48), weight)
                   params.setMargins(dp(2), dp(2), dp(2), dp(2))
                   row.addView(button, params)
-                  button.setOnClickListener { action() }
+
+                  button.setOnClickListener {
+                      action()
+                  }
               }
 
               private fun type(value: String) {
                   currentInputConnection?.commitText(value, 1)
-                  shifted = false
+                  if (shifted) {
+                      shifted = false
+                      refreshKeyboard()
+                  }
               }
 
               private fun enter() {
@@ -151,22 +175,26 @@ jobs:
               }
           }
           EOF
+
       - name: Align Java and Kotlin to 17
         run: |
           python3 - <<'PY'
           from pathlib import Path
+
           p = Path("project/app/build.gradle.kts")
           s = p.read_text()
+
           block = """    compileOptions {
               sourceCompatibility = JavaVersion.VERSION_17
               targetCompatibility = JavaVersion.VERSION_17
           }
           """
+
           if "compileOptions {" not in s:
               s = s.replace("android {", "android {\n" + block, 1)
+
           p.write_text(s)
           PY
-          
 
       - name: Build APK
         working-directory: project
