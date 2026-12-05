@@ -19,7 +19,7 @@ jobs:
 
       - name: Extract project
         run: unzip vocalia-android-starter.zip -d project
-              - name: Create functional AZERTY keyboard
+      - name: Create functional AZERTY keyboard
         run: |
           cat > project/app/src/main/java/com/vocalia/keyboard/VocalKeyboardService.kt <<'EOF'
           package com.vocalia.keyboard
