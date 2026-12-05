@@ -1,3 +1,4 @@
+
 name: Build VocalIA APK
 
 on:
@@ -5,424 +6,50 @@ on:
   push:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
-      - name: Récupérer le dépôt
+      - name: Recuperer le depot
         uses: actions/checkout@v4
 
-      - name: Installer Java
+      - name: Installer Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Installer Gradle
+      - name: Installer Gradle 8.7
         uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
 
-      - name: Vérifier et extraire le projet Android
-        run: |
-          test -f vocalia-android-starter.zip
-          mkdir -p project
-          unzip -o vocalia-android-starter.zip -d project
-          test -d project/app/src/main
-
-      - name: Configurer Gradle, le manifeste et les ressources
+      - name: Extraire le projet Android
         shell: bash
         run: |
-          python3 - <<'PY'
-          from pathlib import Path
+          set -euo pipefail
+          test -f vocalia-android-starter.zip || { echo "::error::Archive du projet absente"; exit 1; }
+          mkdir -p android-project
+          unzip -oq vocalia-android-starter.zip -d android-project
+          test -f android-project/settings.gradle || { echo "::error::settings.gradle absent"; exit 1; }
+          test -f android-project/app/build.gradle || { echo "::error::app/build.gradle absent"; exit 1; }
 
-          app = Path("project/app")
-          (app / "src/main/java/com/vocalia/keyboard").mkdir(parents=True, exist_ok=True)
-          (app / "src/main/res/xml").mkdir(parents=True, exist_ok=True)
-
-          (app / "build.gradle.kts").write_text("""plugins { id("com.android.application") id("org.jetbrains.kotlin.android") } android { namespace = "com.vocalia.keyboard" compileSdk = 35 defaultConfig { applicationId = "com.vocalia.keyboard" minSdk = 26 targetSdk = 35 versionCode = 3 versionName = "0.3.0" } compileOptions { sourceCompatibility = JavaVersion.VERSION_17 targetCompatibility = JavaVersion.VERSION_17 } kotlinOptions { jvmTarget = "17" } } dependencies { implementation("androidx.core:core-ktx:1.15.0") } """, encoding="utf-8")
-
-          (app / "src/main/AndroidManifest.xml").write_text("""<manifest xmlns:android="http://schemas.android.com/apk/res/android"> <application android:allowBackup="false" android:label="VocalIA" android:theme="@android:style/Theme.Material.Light.NoActionBar"> <activity android:name=".MainActivity" android:exported="true"> <intent-filter> <action android:name="android.intent.action.MAIN" /> <category android:name="android.intent.category.LAUNCHER" /> </intent-filter> </activity> <service android:name=".VocalKeyboardService" android:label="VocalIA" android:permission="android.permission.BIND_INPUT_METHOD" android:exported="true"> <intent-filter> <action android:name="android.view.InputMethod" /> </intent-filter> <meta-data android:name="android.view.im" android:resource="@xml/method" /> </service> <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.provider" android:exported="false" android:grantUriPermissions="true"> <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths" /> </provider> </application> </manifest> """, encoding="utf-8")
-
-          (app / "src/main/res/xml/file_paths.xml").write_text("""<?xml version="1.0" encoding="utf-8"?> <paths xmlns:android="http://schemas.android.com/apk/res/android"> <cache-path name="shared_audio" path="audio/" /> </paths> """, encoding="utf-8")
-
-          method = app / "src/main/res/xml/method.xml"
-          if not method.exists():
-              method.write_text("""<?xml version="1.0" encoding="utf-8"?> <input-method xmlns:android="http://schemas.android.com/apk/res/android"> <subtype android:label="Français" android:imeSubtypeLocale="fr_FR" android:imeSubtypeMode="keyboard" /> </input-method> """, encoding="utf-8")
-          PY
-
-      - name: Créer le clavier AZERTY VocalIA
+      - name: Compiler l'APK
         shell: bash
         run: |
-          cat > project/app/src/main/java/com/vocalia/keyboard/VocalKeyboardService.kt <<'KOTLIN'
-          package com.vocalia.keyboard
+          set -euo pipefail
+          cd android-project
+          gradle --no-daemon --stacktrace assembleDebug
 
-          import android.graphics.Color
-          import android.graphics.Typeface
-          import android.graphics.drawable.GradientDrawable
-          import android.inputmethodservice.InputMethodService
-          import android.view.View
-          import android.view.inputmethod.EditorInfo
-          import android.widget.Button
-          import android.widget.LinearLayout
-          import android.widget.ScrollView
-
-          class VocalKeyboardService : InputMethodService() {
-              private var shifted = false
-              private var symbols = false
-
-              private fun dp(value: Int): Int =
-                  (value * resources.displayMetrics.density).toInt()
-
-              override fun onCreateInputView(): View = buildKeyboard()
-
-              private fun refreshKeyboard() {
-                  setInputView(buildKeyboard())
-              }
-
-              private fun buildKeyboard(): View {
-                  val scroll = ScrollView(this)
-                  val root = LinearLayout(this).apply {
-                      orientation = LinearLayout.VERTICAL
-                      setPadding(dp(5), dp(5), dp(5), dp(5))
-                      setBackgroundColor(Color.rgb(25, 29, 38))
-                  }
-                  scroll.addView(root)
-
-                  val heading = Button(this).apply {
-                      text = "VOCALIA"
-                      isAllCaps = false
-                      setTextColor(Color.WHITE)
-                      setBackgroundColor(Color.rgb(25, 29, 38))
-                  }
-                  root.addView(heading, LinearLayout.LayoutParams(-1, dp(34)))
-
-                  if (!symbols) {
-                      addRow(root, listOf("a","z","e","r","t","y","u","i","o","p"))
-                      addRow(root, listOf("q","s","d","f","g","h","j","k","l","m"))
-                      addRow(root, listOf("⇧","w","x","c","v","b","n","⌫"))
-                  } else {
-                      addRow(root, listOf("1","2","3","4","5","6","7","8","9","0"))
-                      addRow(root, listOf("@","#","€","%","&","-","+","(",")"))
-                      addRow(root, listOf("ABC","*","\"","'",";",":","!","⌫"))
-                  }
-
-                  val bottom = LinearLayout(this).apply {
-                      orientation = LinearLayout.HORIZONTAL
-                  }
-                  root.addView(bottom)
-                  addKey(bottom, if (symbols) "ABC" else "?123", 1.5f) {
-                      symbols = !symbols
-                      refreshKeyboard()
-                  }
-                  addKey(bottom, ",", 1f) { type(",") }
-                  addKey(bottom, "ESPACE", 4f) { type(" ") }
-                  addKey(bottom, ".", 1f) { type(".") }
-                  addKey(bottom, "↵", 1f) { enter() }
-                  return scroll
-              }
-
-              private fun addRow(root: LinearLayout, keys: List<String>) {
-                  val row = LinearLayout(this).apply {
-                      orientation = LinearLayout.HORIZONTAL
-                  }
-                  root.addView(row)
-                  keys.forEach { key ->
-                      val display = if (!symbols && shifted && key.length == 1 && key[0].isLetter()) {
-                          key.uppercase()
-                      } else key
-                      addKey(row, display, 1f) {
-                          when (key) {
-                              "⇧" -> {
-                                  shifted = !shifted
-                                  refreshKeyboard()
-                              }
-                              "⌫" -> currentInputConnection?.deleteSurroundingText(1, 0)
-                              "ABC" -> {
-                                  symbols = false
-                                  refreshKeyboard()
-                              }
-                              else -> type(
-                                  if (shifted && key.length == 1 && key[0].isLetter()) key.uppercase()
-                                  else key
-                              )
-                          }
-                      }
-                  }
-              }
-
-              private fun addKey(
-                  row: LinearLayout,
-                  label: String,
-                  weight: Float,
-                  action: () -> Unit
-              ) {
-                  val button = Button(this).apply {
-                      text = label
-                      textSize = 13f
-                      isAllCaps = false
-                      setTextColor(Color.WHITE)
-                      typeface = Typeface.DEFAULT_BOLD
-                      background = GradientDrawable().apply {
-                          setColor(Color.rgb(55, 63, 78))
-                          cornerRadius = dp(7).toFloat()
-                      }
-                  }
-                  val params = LinearLayout.LayoutParams(0, dp(48), weight)
-                  params.setMargins(dp(2), dp(2), dp(2), dp(2))
-                  row.addView(button, params)
-                  button.setOnClickListener { action() }
-              }
-
-              private fun type(value: String) {
-                  currentInputConnection?.commitText(value, 1)
-                  if (shifted) {
-                      shifted = false
-                      refreshKeyboard()
-                  }
-              }
-
-              private fun enter() {
-                  val connection = currentInputConnection ?: return
-                  val action = currentInputEditorInfo?.imeOptions
-                      ?.and(EditorInfo.IME_MASK_ACTION) ?: EditorInfo.IME_ACTION_NONE
-                  if (action != EditorInfo.IME_ACTION_NONE &&
-                      action != EditorInfo.IME_ACTION_UNSPECIFIED) {
-                      connection.performEditorAction(action)
-                  } else {
-                      connection.commitText("\n", 1)
-                  }
-              }
-          }
-          KOTLIN
-
-      - name: Ajouter la synthèse vocale et le partage audio
-        shell: bash
-        run: |
-          cat > project/app/src/main/java/com/vocalia/keyboard/MainActivity.kt <<'KOTLIN'
-          package com.vocalia.keyboard
-
-          import android.app.Activity
-          import android.os.Bundle
-          import android.content.Intent
-          import android.speech.RecognizerIntent
-          import android.speech.tts.TextToSpeech
-          import android.speech.tts.UtteranceProgressListener
-          import android.view.Gravity
-          import android.widget.*
-          import androidx.core.content.FileProvider
-          import java.io.File
-          import java.util.Locale
-
-          class MainActivity : Activity() {
-              private var tts: TextToSpeech? = null
-              private lateinit var textInput: EditText
-              private lateinit var voiceSpinner: Spinner
-              private lateinit var status: TextView
-              private val availableVoices = mutableListOf<android.speech.tts.Voice>()
-
-              override fun onCreate(savedInstanceState: Bundle?) {
-                  super.onCreate(savedInstanceState)
-
-                  val page = LinearLayout(this).apply {
-                      orientation = LinearLayout.VERTICAL
-                      setPadding(28, 32, 28, 28)
-                      setBackgroundColor(0xFFF4F6FA.toInt())
-                  }
-                  val scroll = ScrollView(this)
-                  scroll.addView(page)
-
-                  page.addView(TextView(this).apply {
-                      text = "♻ VocalIA"
-                      textSize = 30f
-                      setTextColor(0xFF172033.toInt())
-                      gravity = Gravity.CENTER
-                  })
-
-                  page.addView(TextView(this).apply {
-                      text = "ÉCRITURE ET VOIX"
-                      textSize = 14f
-                      setPadding(0, 22, 0, 8)
-                  })
-
-                  textInput = EditText(this).apply {
-                      hint = "Écrivez ou dictez votre texte ici…"
-                      minLines = 4
-                      maxLines = 7
-                      gravity = Gravity.TOP
-                      textSize = 17f
-                  }
-                  page.addView(textInput, LinearLayout.LayoutParams(-1, -2))
-
-                  page.addView(TextView(this).apply {
-                      text = "Choisir une voix installée sur le téléphone"
-                      textSize = 15f
-                      setPadding(0, 18, 0, 6)
-                  })
-                  voiceSpinner = Spinner(this)
-                  page.addView(voiceSpinner, LinearLayout.LayoutParams(-1, -2))
-
-                  page.addView(Button(this).apply {
-                      text = "Écouter le texte"
-                      setOnClickListener { speakText() }
-                  })
-                  page.addView(Button(this).apply {
-                      text = "Créer et partager l’audio"
-                      setOnClickListener { createAudioFile() }
-                  })
-
-                  page.addView(TextView(this).apply {
-                      text = "PAROLE VERS UNE AUTRE VOIX"
-                      textSize = 14f
-                      setPadding(0, 24, 0, 6)
-                  })
-                  page.addView(TextView(this).apply {
-                      text = "Dictez votre phrase. VocalIA la transcrit, puis peut la lire avec la voix choisie. Cette fonction ne clone pas votre voix et ne conserve pas l’intonation originale."
-                      textSize = 14f
-                  })
-                  page.addView(Button(this).apply {
-                      text = "Dicter ma voix"
-                      setOnClickListener { startSpeechRecognition() }
-                  })
-
-                  page.addView(TextView(this).apply {
-                      text = "CLAVIER VOCALIA"
-                      textSize = 14f
-                      setPadding(0, 24, 0, 6)
-                  })
-                  page.addView(Button(this).apply {
-                      text = "1. Activer VocalIA dans les paramètres"
-                      setOnClickListener {
-                          startActivity(Intent(android.provider.Settings.ACTION_INPUT_METHOD_SETTINGS))
-                      }
-                  })
-                  page.addView(Button(this).apply {
-                      text = "2. Choisir VocalIA comme clavier"
-                      setOnClickListener {
-                          val imm = getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
-                          imm.showInputMethodPicker()
-                      }
-                  })
-
-                  status = TextView(this).apply {
-                      text = "Initialisation du moteur vocal…"
-                      textSize = 13f
-                      setPadding(0, 18, 0, 8)
-                  }
-                  page.addView(status)
-                  setContentView(scroll)
-
-                  tts = TextToSpeech(this) { result ->
-                      runOnUiThread {
-                          if (result == TextToSpeech.SUCCESS) initializeVoices()
-                          else status.text = "Aucun moteur de synthèse vocale disponible."
-                      }
-                  }
-              }
-
-              private fun initializeVoices() {
-                  val engine = tts ?: return
-                  engine.language = Locale.FRANCE
-                  availableVoices.clear()
-                  availableVoices.addAll(
-                      engine.voices.orEmpty().sortedWith(
-                          compareBy({ it.locale.displayName }, { it.name })
-                      )
-                  )
-                  if (availableVoices.isEmpty()) {
-                      status.text = "Aucune voix installée. Installez une voix dans les paramètres de synthèse vocale Android."
-                      return
-                  }
-                  voiceSpinner.adapter = ArrayAdapter(
-                      this,
-                      android.R.layout.simple_spinner_dropdown_item,
-                      availableVoices.map { "${it.name} — ${it.locale.displayName}" }
-                  )
-                  voiceSpinner.setSelection(
-                      availableVoices.indexOfFirst { it.locale.language == "fr" }.coerceAtLeast(0)
-                  )
-                  status.text = "${availableVoices.size} voix disponibles sur cet appareil."
-              }
-
-              private fun applySelectedVoice() {
-                  val index = voiceSpinner.selectedItemPosition
-                  if (index in availableVoices.indices) {
-                      tts?.voice = availableVoices[index]
-                  }
-              }
-
-              private fun speakText() {
-                  val text = textInput.text.toString().trim()
-                  if (text.isEmpty()) {
-                      status.text = "Écrivez ou dictez d’abord un texte."
-                      return
-                  }
-                  applySelectedVoice()
-                  tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "vocalia-preview")
-                  status.text = "Lecture avec la voix sélectionnée."
-              }
-
-              private fun createAudioFile() {
-                  val text = textInput.text.toString().trim()
-                  if (text.isEmpty()) {
-                      status.text = "Écrivez ou dictez d’abord un texte."
-                      return
-                  }
-                  applySelectedVoice()
-                  val directory = File(cacheDir, "audio")
-                  if (!directory.exists() && !directory.mkdirs()) {
-                      status.text = "Impossible de créer le dossier audio."
-                      return
-                  }
-                  val file = File(directory, "vocalia-audio.wav")
-
-                  tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                      override fun onStart(id: String?) {}
-                      override fun onError(id: String?) {
-                          runOnUiThread { status.text = "La création du fichier audio a échoué." }
-                      }
-                      override fun onDone(id: String?) {
-                          runOnUiThread { shareAudio(file) }
-                      }
-                  })
-
-                  val result = tts?.synthesizeToFile(text, Bundle(), file, "vocalia-share")
-                  if (result == TextToSpeech.ERROR) {
-                      status.text = "Impossible de créer l’audio avec le moteur installé."
-                  } else {
-                      status.text = "Création de l’audio en cours…"
-                  }
-              }
-
-              private fun shareAudio(file: File) {
-                  if (!file.exists() || file.length() == 0L) {
-                      status.text = "Le fichier audio n’a pas été créé."
-                      return
-                  }
-                  val uri = FileProvider.getUriForFile(this, "$packageName.provider", file)
-                  val intent = Intent(Intent.ACTION_SEND).apply {
-                      type = "audio/*"
-                      putExtra(Intent.EXTRA_STREAM, uri)
-                      addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                  }
-                  status.text = "Audio prêt à être partagé."
-                  startActivity(Intent.createChooser(intent, "Partager l’audio VocalIA"))
-              }
-
-              private fun startSpeechRecognition() {
-                  try {
-                      val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                          putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                          putExtra(RecognizerIntent.EXTRA_LANGUAGE, "fr-FR")
-                          putExtra(RecognizerIntent.EXTRA_PROMPT, "Parlez maintenant")
-                      }
-                      @Suppress("DEPRECATION")
-                      startActivityForResult(intent, 1001)
-                  } catch (error: Exception) {
-                      status.text = "La reconnaissance vocale n’est pas disponible sur cet appareil."
-                  }
-              }
-
-              @Deprecated("Deprecated in Android")
-              override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-                  super.onActivityResult(requestCode, resultCode, data)
-                  if (requestCode == 1001 && resultCode == RESULT_OK) {
-                      val res
+      - name: Verifier et publier l'APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: VocalIA-APK
+          path: android-project/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 7
+          
