@@ -19,7 +19,138 @@ jobs:
 
       - name: Extract project
         run: unzip vocalia-android-starter.zip -d project
-        
+              - name: Create functional AZERTY keyboard
+        run: |
+          cat > project/app/src/main/java/com/vocalia/keyboard/VocalKeyboardService.kt <<'EOF'
+          package com.vocalia.keyboard
+
+          import android.inputmethodservice.InputMethodService
+          import android.view.View
+          import android.view.inputmethod.EditorInfo
+          import android.widget.Button
+          import android.widget.LinearLayout
+          import android.widget.ScrollView
+          import android.graphics.Color
+          import android.graphics.Typeface
+          import android.graphics.drawable.GradientDrawable
+
+          class VocalKeyboardService : InputMethodService() {
+
+              private var shifted = false
+              private var numbers = false
+
+              private fun dp(value: Int): Int =
+                  (value * resources.displayMetrics.density).toInt()
+
+              override fun onCreateInputView(): View {
+                  val scroll = ScrollView(this)
+                  val root = LinearLayout(this)
+                  root.orientation = LinearLayout.VERTICAL
+                  root.setPadding(dp(5), dp(5), dp(5), dp(5))
+                  root.setBackgroundColor(Color.rgb(25, 29, 38))
+                  scroll.addView(root)
+
+                  val title = Button(this)
+                  title.text = "♻ VOCALIA"
+                  title.isAllCaps = false
+                  title.setTextColor(Color.WHITE)
+                  title.setBackgroundColor(Color.rgb(25, 29, 38))
+                  root.addView(title, LinearLayout.LayoutParams(-1, dp(38)))
+
+                  if (!numbers) {
+                      addRow(root, listOf("a","z","e","r","t","y","u","i","o","p"))
+                      addRow(root, listOf("q","s","d","f","g","h","j","k","l","m"))
+                      addRow(root, listOf("⇧","w","x","c","v","b","n","⌫"))
+                  } else {
+                      addRow(root, listOf("1","2","3","4","5","6","7","8","9","0"))
+                      addRow(root, listOf("@","#","$","%","&","-","+","(",")"))
+                      addRow(root, listOf("ABC","*","\"","'",";",":","!","⌫"))
+                  }
+
+                  val bottom = LinearLayout(this)
+                  bottom.orientation = LinearLayout.HORIZONTAL
+                  root.addView(bottom)
+
+                  addKey(bottom, if (numbers) "ABC" else "?123", 1f) {
+                      numbers = !numbers
+                      onCreateInputView()
+                  }
+                  addKey(bottom, ",", 1f) { type(",") }
+                  addKey(bottom, "ESPACE", 4f) { type(" ") }
+                  addKey(bottom, ".", 1f) { type(".") }
+                  addKey(bottom, "↵", 1f) { enter() }
+
+                  return scroll
+              }
+
+              private fun addRow(root: LinearLayout, keys: List<String>) {
+                  val row = LinearLayout(this)
+                  row.orientation = LinearLayout.HORIZONTAL
+                  root.addView(row)
+
+                  for (key in keys) {
+                      addKey(row, key, 1f) {
+                          when (key) {
+                              "⇧" -> {
+                                  shifted = !shifted
+                                  onCreateInputView()
+                              }
+                              "⌫" -> currentInputConnection?.deleteSurroundingText(1, 0)
+                              "ABC" -> {
+                                  numbers = false
+                                  onCreateInputView()
+                              }
+                              else -> type(if (shifted) key.uppercase() else key)
+                          }
+                      }
+                  }
+              }
+
+              private fun addKey(
+                  row: LinearLayout,
+                  label: String,
+                  weight: Float,
+                  action: () -> Unit
+              ) {
+                  val button = Button(this)
+                  button.text = label
+                  button.textSize = 14f
+                  button.isAllCaps = false
+                  button.setTextColor(Color.WHITE)
+                  button.typeface = Typeface.DEFAULT_BOLD
+
+                  val shape = GradientDrawable()
+                  shape.setColor(Color.rgb(55, 63, 78))
+                  shape.cornerRadius = dp(7).toFloat()
+                  button.background = shape
+
+                  val params = LinearLayout.LayoutParams(0, dp(48), weight)
+                  params.setMargins(dp(2), dp(2), dp(2), dp(2))
+                  row.addView(button, params)
+                  button.setOnClickListener { action() }
+              }
+
+              private fun type(value: String) {
+                  currentInputConnection?.commitText(value, 1)
+                  shifted = false
+              }
+
+              private fun enter() {
+                  val connection = currentInputConnection ?: return
+                  val info = currentInputEditorInfo
+                  val action = info?.imeOptions?.and(EditorInfo.IME_MASK_ACTION)
+                      ?: EditorInfo.IME_ACTION_NONE
+
+                  if (action != EditorInfo.IME_ACTION_NONE &&
+                      action != EditorInfo.IME_ACTION_UNSPECIFIED
+                  ) {
+                      connection.performEditorAction(action)
+                  } else {
+                      connection.commitText("\n", 1)
+                  }
+              }
+          }
+          EOF
       - name: Align Java and Kotlin to 17
         run: |
           python3 - <<'PY'
