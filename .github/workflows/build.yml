@@ -32,9 +32,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test -f vocalia-android-starter.zip || { echo "::error::Archive du projet absente"; exit 1; }
+          test -f vocalia-android-starter-jvm17-fixed.zip || { echo "::error::Archive du projet absente"; exit 1; }
           mkdir -p android-project
-          unzip -oq vocalia-android-starter.zip -d android-project
+          unzip -oq vocalia-android-starter-jvm17-fixed.zip -d android-project
           test -f android-project/settings.gradle || { echo "::error::settings.gradle absent"; exit 1; }
           test -f android-project/app/build.gradle || { echo "::error::app/build.gradle absent"; exit 1; }
 
